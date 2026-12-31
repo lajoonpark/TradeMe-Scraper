@@ -7,10 +7,13 @@ const detail = JSON.parse(await import('node:fs').then((fs) => fs.readFileSync(n
 
 test('toIso parses the API date wrapper, epochs and ISO', () => {
   assert.equal(toIso('/Date(1793948523747)/'), new Date(1793948523747).toISOString());
+  assert.equal(toIso('/Date(1793948523747+1300)/'), new Date(1793948523747).toISOString());
   assert.equal(toIso(1793948523747), new Date(1793948523747).toISOString());
   assert.equal(toIso('2026-11-06T00:00:00Z'), '2026-11-06T00:00:00.000Z');
   assert.equal(toIso(0), null);
   assert.equal(toIso('/Date(0)/'), null);
+  assert.equal(toIso(1e20), null);
+  assert.equal(toIso(Number.NaN), null);
   assert.equal(toIso('nonsense'), null);
 });
 
@@ -47,6 +50,8 @@ test('price falls back to start price, then null', () => {
 test('price ignores a lingering Buy Now price when Buy Now is off', () => {
   const record = normalise({ ...row, HasBuyNow: false, BuyNowPrice: 120, StartPrice: 40 }, null);
   assert.equal(record.price, 40);
+  const zeroStart = normalise({ ...row, HasBuyNow: false, BuyNowPrice: 120, StartPrice: 0 }, null);
+  assert.equal(zeroStart.price, null);
 });
 
 test('shipping flags derive from option types', () => {

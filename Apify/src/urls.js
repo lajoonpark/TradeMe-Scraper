@@ -98,7 +98,16 @@ export function parseInput(raw) {
     if (value) params[name] = value;
   }
 
-  if (!searchString && !categorySegments.length) return null;
+  if (
+    !searchString &&
+    !categorySegments.length &&
+    !params.category &&
+    !params.region &&
+    !params.district &&
+    !params.suburb
+  ) {
+    return null;
+  }
 
   return { kind: 'search', searchString, categorySegments, params, url: url.toString() };
 }

@@ -32,7 +32,7 @@ residential is not needed.
 
 ```bash
 npm install
-npm test                                        # 27 unit tests, no network
+npm test                                        # 42 unit tests, no network
 
 # live smoke test, no Apify platform needed
 OUT=out.ndjson node test/run-local.js '{"queries":["iphone 13"],"maxItems":5}'
@@ -94,8 +94,8 @@ shards and between queries is free.
 ## Incremental mode
 
 For scheduled runs. State is kept in the `trademe-state` key-value store, keyed
-by a hash of the search scope or by `stateKey`. Each run pushes only `NEW` and
-`UPDATED` rows — comparing title, price, buy-now price, buy-now flag and closing
+by a hash of the search scope or by `stateKey`. Each run pushes only `NEW`,
+`UPDATED` and `REAPPEARED` rows — comparing title, price, buy-now price, buy-now flag and closing
 time — and stamps `changeType`, `firstSeenAt` and `lastSeenAt`.
 
 Pair it with `sort: "latest"` so the run finds new listings first. Expiry

@@ -6,7 +6,7 @@ import { ENDPOINTS } from './constants.js';
  */
 
 const slug = (value) =>
-  value
+  String(value ?? '')
     .toLowerCase()
     .replace(/&/g, 'and')
     .replace(/[^a-z0-9]+/g, '-')
@@ -66,13 +66,24 @@ async function areas(client) {
   return areaCache;
 }
 
-async function resolvePlace(client, value) {
-  if (value === undefined || value === null || value === '') return null;
-  if (/^\d+$/.test(String(value))) return Number(value);
+function parseNumericId(value) {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+}
 
-  const needle = slug(value);
-  for (const locality of await areas(client)) {
+export async function resolveRegion(client, value) {
+  const numeric = parseNumericId(value);
+  if (numeric !== null) return numeric;
+  if (value === undefined || value === null || !String(value).trim()) return null;
+
+  const needle = slug(String(value));
+  const list = await areas(client);
+  for (const locality of list) {
     if (slug(locality.Name) === needle) return locality.LocalityId;
+  }
+  for (const locality of list) {
     for (const district of locality.Districts || []) {
       if (slug(district.Name) === needle) return district.DistrictId;
     }
@@ -80,6 +91,47 @@ async function resolvePlace(client, value) {
   return null;
 }
 
-export async function resolveRegion(client, value) {
-  return resolvePlace(client, value);
+export async function resolveDistrict(client, value, regionId = null) {
+  const numeric = parseNumericId(value);
+  if (numeric !== null) return numeric;
+  if (value === undefined || value === null || !String(value).trim()) return null;
+
+  const needle = slug(String(value));
+  const list = await areas(client);
+  const scoped = regionId != null ? list.filter((loc) => loc.LocalityId === Number(regionId)) : [];
+  for (const pool of [scoped, list]) {
+    for (const locality of pool) {
+      for (const district of locality.Districts || []) {
+        if (slug(district.Name) === needle) return district.DistrictId;
+      }
+    }
+  }
+  return null;
+}
+
+export async function resolveSuburb(client, value, { regionId = null, districtId = null } = {}) {
+  const numeric = parseNumericId(value);
+  if (numeric !== null) return numeric;
+  if (value === undefined || value === null || !String(value).trim()) return null;
+
+  const needle = slug(String(value));
+  const list = await areas(client);
+  const findIn = (localities, onlyDistrictId) => {
+    for (const locality of localities) {
+      for (const district of locality.Districts || []) {
+        if (onlyDistrictId != null && district.DistrictId !== Number(onlyDistrictId)) continue;
+        for (const suburb of district.Suburbs || []) {
+          if (slug(suburb.Name) === needle) return suburb.SuburbId;
+        }
+      }
+    }
+    return null;
+  };
+
+  const scopedLocalities = regionId != null ? list.filter((loc) => loc.LocalityId === Number(regionId)) : list;
+  return (
+    (districtId != null ? findIn(scopedLocalities, districtId) : null) ??
+    (regionId != null ? findIn(scopedLocalities, null) : null) ??
+    findIn(list, null)
+  );
 }

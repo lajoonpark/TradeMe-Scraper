@@ -1,15 +1,21 @@
 import { WEB_ORIGIN } from './constants.js';
 
+function isoFromMs(ms) {
+  if (!Number.isFinite(ms) || ms === 0) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 /** Parses the API's `/Date(1234)/` form, plain epoch numbers and ISO strings. */
 export function toIso(value) {
   if (value === null || value === undefined || value === '' || value === 0) return null;
-  if (typeof value === 'number') return new Date(value).toISOString();
+  if (typeof value === 'number') return isoFromMs(value);
   if (typeof value === 'string') {
-    const wrapped = value.match(/^\/Date\((-?\d+)\)\/$/);
-    if (wrapped) return Number(wrapped[1]) === 0 ? null : new Date(Number(wrapped[1])).toISOString();
-    if (/^\d{10,}$/.test(value)) return new Date(Number(value)).toISOString();
+    const wrapped = value.match(/^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/);
+    if (wrapped) return isoFromMs(Number(wrapped[1]));
+    if (/^-?\d{10,}$/.test(value)) return isoFromMs(Number(value));
     const parsed = Date.parse(value);
-    if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
+    if (!Number.isNaN(parsed)) return isoFromMs(parsed);
   }
   return null;
 }
@@ -103,9 +109,16 @@ export function normalise(row, detail) {
   const buyNow = num(source.BuyNowPrice);
   const start = num(source.StartPrice);
   const hasBuyNow = bool(source.HasBuyNow);
-  const price = hasBuyNow && buyNow ? buyNow : start || buyNow || null;
+  const price = hasBuyNow === false
+    ? start || null
+    : hasBuyNow && buyNow
+      ? buyNow
+      : start || buyNow || null;
 
   const shipping = shipFrom(source.ShippingOptions);
+  const detailAttributes = detail ? attributesFrom(detail.Attributes) : {};
+  const sourceAttributes = detail ? detailAttributes : attributesFrom(source.Attributes);
+  const photos = photosFrom(detail, row);
 
   return {
     listingId,
@@ -136,17 +149,15 @@ export function normalise(row, detail) {
     closesAt: toIso(source.EndDate),
     quantityRemaining: num(source.QuantityRemaining),
     availableToBuy: clean(source.AvailableToBuy),
-    condition: attributesFrom(source.Attributes).Condition
-      ? attributesFrom(source.Attributes).Condition
-      : clean(source.Condition),
+    condition: sourceAttributes.Condition || clean(source.Condition),
     shipping,
     paymentMethods: Array.isArray(source.PaymentMethods)
       ? source.PaymentMethods.map((method) => clean(method?.Name)).filter(Boolean)
       : [],
-    photos: photosFrom(detail, row),
-    primaryImage: clean(row?.PictureHref) || photosFrom(detail, row)[0] || null,
+    photos,
+    primaryImage: clean(row?.PictureHref) || photos[0] || null,
     description: clean(detail?.Body) || null,
-    attributes: detail ? attributesFrom(detail.Attributes) : {},
+    attributes: detailAttributes,
     seller: sellerFrom(detail?.Member, source.MemberId ?? row?.MemberId),
     store: detail?.Store ? { name: clean(detail.Store.Name) } : null,
     changeType: null,

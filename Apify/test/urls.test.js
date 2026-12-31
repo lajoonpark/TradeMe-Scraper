@@ -35,6 +35,16 @@ test('category-only URLs are accepted', () => {
   assert.deepEqual(descriptor.categorySegments, ['computers', 'laptops']);
 });
 
+test('search URLs with query-param-only filters are accepted', () => {
+  const catUrl = parseInput('https://www.trademe.co.nz/a/marketplace/search?category=0344-');
+  assert.equal(catUrl.kind, 'search');
+  assert.equal(catUrl.params.category, '0344-');
+
+  const regionUrl = parseInput('https://www.trademe.co.nz/a/marketplace/search?region=2');
+  assert.equal(regionUrl.kind, 'search');
+  assert.equal(regionUrl.params.region, '2');
+});
+
 test('non-trademe and junk input is rejected', () => {
   assert.equal(parseInput('https://example.com/foo'), null);
   assert.equal(parseInput('not a url'), null);

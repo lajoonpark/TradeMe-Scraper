@@ -161,3 +161,49 @@ test('empty searches throw a clear error', async () => {
     /Nothing to search for/,
   );
 });
+
+test('resolves district names and ignores empty string overrides', async () => {
+  const plan = await planQuery(
+    fakeClient(),
+    descriptor({ params: { region: '2', suburb: '99' } }),
+    { region: '', district: 'East Tamaki', suburb: '' },
+    {},
+  );
+  assert.equal(plan.pages[0].region, 2);
+  assert.equal(plan.pages[0].district, 155);
+  assert.equal(plan.pages[0].suburb, 99);
+});
+
+test('price-band sharding respects user minPrice/maxPrice and drops empty bands', async () => {
+  const client = {
+    async get(path, { params } = {}) {
+      if (path === '/v1/Categories.json') return categories;
+      if (path === '/v1/tmareas.json') return areas;
+      if (params?.category === '0344-' && params?.price_min === undefined) return { TotalCount: 500000, List: [] };
+      if (params?.category === '0002-' || params?.category === '0350-') return { TotalCount: 0, List: [] };
+      if (params?.price_min !== undefined) {
+        return { TotalCount: params.price_min === 100 ? 1200 : 0, List: [] };
+      }
+      return { TotalCount: 500000, List: [] };
+    },
+  };
+  const plan = await planQuery(client, descriptor(), { minPrice: 100, maxPrice: 500 }, {});
+  assert.equal(plan.pages.length, 3);
+  assert.ok(plan.pages.every((p) => p.price_min >= 100 && p.price_max <= 500));
+  assert.ok(plan.pages.every((p) => p.price_min <= p.price_max));
+});
+
+test('zero-result queries emit zero pages and maxPages is clamped to server ceiling', async () => {
+  const empty = await planQuery(fakeClient({ total: 0 }), descriptor(), {}, {});
+  assert.equal(empty.pages.length, 0);
+
+  const clamped = await planQuery(fakeClient({ total: 200000 }), descriptor(), {}, { maxPages: 999 });
+  const perSlice = new Map();
+  for (const page of clamped.pages) {
+    const key = `${page.category ?? '*'}|${page.price_min ?? '*'}`;
+    perSlice.set(key, (perSlice.get(key) ?? 0) + 1);
+  }
+  for (const count of perSlice.values()) {
+    assert.ok(count <= MAX_PAGES_PER_QUERY);
+  }
+});

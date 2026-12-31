@@ -84,27 +84,29 @@ const RETRY_STATUS = new Set([429, 500, 502, 503, 504, 408, 520, 522, 524]);
  * GET a JSON document from the Trade Me API with bounded concurrency, retries and
  * backoff. `signal` aborts the whole run once `maxItems` is reached.
  */
-export async function getJson(path, { params, signal, semaphore } = {}) {
-  const url = new URL(path, API_ORIGIN);
+export async function getJson(path, { params, signal, semaphore, origin = API_ORIGIN, requester = request } = {}) {
+  const url = new URL(path, origin);
   for (const [key, value] of Object.entries(params || {})) {
     if (value === undefined || value === null || value === '') continue;
     url.searchParams.set(key, String(value));
   }
   const target = url.toString();
-  const send = () => getOnce(target, signal);
+  const send = () => getOnce(target, signal, requester);
 
   return semaphore ? semaphore.run(send) : send();
 }
 
-async function getOnce(target, signal) {
+async function getOnce(target, signal, requester = request) {
   let lastError;
 
   for (let attempt = 0; attempt <= LIMITS.retries; attempt += 1) {
     if (signal?.aborted) throw signal.reason ?? new Error('aborted');
 
-    let res;
+    let status;
+    let headers;
+    let body;
     try {
-      res = await request(target, {
+      const res = await requester(target, {
         method: 'GET',
         dispatcher,
         // Undici's ProxyAgent mutates the headers object (it adds `host`), so
@@ -112,6 +114,9 @@ async function getOnce(target, signal) {
         headers: { ...REQUIRED_HEADERS },
         signal,
       });
+      status = res.statusCode;
+      headers = res.headers;
+      body = await res.body.text();
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? error;
       if (error.name === 'AbortError') throw error;
@@ -121,13 +126,10 @@ async function getOnce(target, signal) {
       continue;
     }
 
-    const status = res.statusCode;
-    const body = await res.body.text();
-
     if (status === 200) {
       try {
         return JSON.parse(body);
-      } catch (error) {
+      } catch {
         lastError = new Error(`Unparseable JSON from ${target}: ${body.slice(0, 120)}`);
         if (attempt === LIMITS.retries) break;
         await sleep(backoffMs(attempt));
@@ -145,7 +147,7 @@ async function getOnce(target, signal) {
 
     lastError = new Error(`HTTP ${status} from ${target}`);
     if (attempt === LIMITS.retries) break;
-    const retryAfter = Number(res.headers['retry-after']);
+    const retryAfter = Number(headers['retry-after']);
     await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : backoffMs(attempt));
   }
 
